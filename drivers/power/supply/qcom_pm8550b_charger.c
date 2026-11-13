@@ -271,7 +271,7 @@ static int pm8550b_charger_get_float_voltage_max(void)
  * @fv_mv: float voltage in mV
  *
  * The JEITA float voltage is an offset below the float voltage
- * (JEITA FV = FV - DATA x 10mV), so recompute the offsets whenever the FV changes.
+ * (JEITA FV = FV - DATA x 20mV), so recompute the offsets whenever the FV changes.
  * The WARM zone is kept at or below BATIF_JEITA_FV_WARM_TARGET_MV; the COOL zone
  * follows the float voltage.
  */

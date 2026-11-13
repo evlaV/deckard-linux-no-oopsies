@@ -222,8 +222,8 @@
 /* Charge current in the WARM / COOL zones is kept at or below 0.2 C */
 #define BATIF_JEITA_CC_COMP_TARGET_MA (540)
 
-/* JEITA Float Voltage = Float Voltage - (DATA x 10mV) */
-#define BATIF_JEITA_FV_COMP_MV_PER_UNIT (10)
+/* JEITA Float Voltage = Float Voltage - (DATA x 20mV) */
+#define BATIF_JEITA_FV_COMP_MV_PER_UNIT CHGR_VFLT_CFG_MV_PER_UNIT
 /* Float voltage in the WARM zone is kept at or below 4.3 V per cell (2S) */
 #define BATIF_JEITA_FV_WARM_TARGET_MV (4300 * 2)
 
