@@ -337,83 +337,9 @@ static void dpu_encoder_phys_vid_hack_timing(
 		struct dpu_encoder_phys *phys_enc,
 		struct drm_display_mode *hack_mode)
 {
-	;
-	struct drm_display_mode mode;
-	struct dpu_hw_intf_timing_params timing_params = { 0 };
-	const struct msm_format *fmt = NULL;
-	u32 fmt_fourcc;
-	unsigned long lock_flags;
-	struct dpu_hw_intf_cfg intf_cfg = { 0 };
-
-	/* we can change cached_mode to hack VRR */
 	phys_enc->mode_pending_old_vtotal = phys_enc->cached_mode.vtotal;
 	drm_mode_copy(&phys_enc->cached_mode, hack_mode);
-	drm_mode_init(&mode, hack_mode);
-
-	if (!phys_enc->hw_ctl->ops.setup_intf_cfg) {
-		DPU_ERROR("invalid encoder %d\n", phys_enc != NULL);
-		return;
-	}
-
-	if (!phys_enc->hw_intf->ops.setup_timing_gen) {
-		DPU_ERROR("timing engine setup is not supported\n");
-		return;
-	}
-
-	DPU_DEBUG_VIDENC(phys_enc, "enabling mode:\n");
-	drm_mode_debug_printmodeline(&mode);
-
-	fmt_fourcc = dpu_encoder_get_drm_fmt(phys_enc);
-
-	if (phys_enc->split_role != ENC_ROLE_SOLO || fmt_fourcc == DRM_FORMAT_YUV420) {
-		mode.hdisplay >>= 1;
-		mode.htotal >>= 1;
-		mode.hsync_start >>= 1;
-		mode.hsync_end >>= 1;
-		mode.hskew >>= 1;
-
-		DPU_DEBUG_VIDENC(phys_enc,
-			"split_role %d, halve horizontal %d %d %d %d %d\n",
-			phys_enc->split_role,
-			mode.hdisplay, mode.htotal,
-			mode.hsync_start, mode.hsync_end,
-			mode.hskew);
-	}
-
-	drm_mode_to_intf_timing_params(phys_enc, &mode, &timing_params);
-
-	fmt = mdp_get_format(&phys_enc->dpu_kms->base, fmt_fourcc, 0);
-	DPU_DEBUG_VIDENC(phys_enc, "fmt_fourcc 0x%X\n", fmt_fourcc);
-
-	if (phys_enc->hw_cdm)
-		intf_cfg.cdm = phys_enc->hw_cdm->idx;
-	intf_cfg.intf = phys_enc->hw_intf->idx;
-	if (phys_enc->split_role == ENC_ROLE_MASTER)
-		intf_cfg.intf_master = phys_enc->hw_intf->idx;
-	intf_cfg.intf_mode_sel = DPU_CTL_MODE_SEL_VID;
-	intf_cfg.stream_sel = 0; /* Don't care value for video mode */
-	intf_cfg.mode_3d = dpu_encoder_helper_get_3d_blend_mode(phys_enc);
-	intf_cfg.dsc = dpu_encoder_helper_get_dsc(phys_enc);
-	if (intf_cfg.mode_3d && phys_enc->hw_pp->merge_3d)
-		intf_cfg.merge_3d = phys_enc->hw_pp->merge_3d->idx;
-
-	spin_lock_irqsave(phys_enc->enc_spinlock, lock_flags);
-	phys_enc->hw_intf->ops.setup_timing_gen(phys_enc->hw_intf,
-			&timing_params, fmt);
-	phys_enc->hw_ctl->ops.setup_intf_cfg(phys_enc->hw_ctl, &intf_cfg);
-
-	/* setup which pp blk will connect to this intf */
-	if (phys_enc->hw_intf->ops.bind_pingpong_blk)
-		phys_enc->hw_intf->ops.bind_pingpong_blk(
-				phys_enc->hw_intf,
-				phys_enc->hw_pp->idx);
-
-	if (phys_enc->hw_pp->merge_3d)
-		phys_enc->hw_pp->merge_3d->ops.setup_3d_mode(phys_enc->hw_pp->merge_3d, intf_cfg.mode_3d);
-
-	spin_unlock_irqrestore(phys_enc->enc_spinlock, lock_flags);
-
-	programmable_fetch_config(phys_enc, &timing_params);
+	dpu_encoder_phys_vid_setup_timing_engine(phys_enc);
 }
 
 extern void dpu_encoder_kickoff_hack(void);
