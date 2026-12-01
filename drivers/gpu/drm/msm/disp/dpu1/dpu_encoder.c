@@ -1439,7 +1439,7 @@ void dpu_encoder_seamless_dsi_timing(struct drm_encoder *drm_enc,
 		struct msm_dsi *dsi = priv->kms->dsi[dpu_enc->disp_info.h_tile_instance[i]];
 
 		if (dsi)
-			msm_dsi_seamless_timing(dsi, mode);
+			msm_dsi_seamless_timing(dsi, mode, false);
 	}
 }
 

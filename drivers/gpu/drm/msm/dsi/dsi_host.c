@@ -979,7 +979,18 @@ static void dsi_update_dsc_timing(struct msm_dsi_host *msm_host, bool is_cmd_mod
 	}
 }
 
-static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
+static bool dsi_timing_db(struct msm_dsi_host *msm_host)
+{
+	return msm_dsi_host_version_geq(msm_host, MSM_DSI_VER_MAJOR_6G,
+					MSM_DSI_6G_VER_MINOR_V2_8_0);
+}
+
+/*
+ * @buffered: on hosts that double-buffer the video timing, hold the new
+ * timing until the MDP next flushes the INTF; otherwise it applies at once
+ */
+static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi,
+			     bool buffered)
 {
 	struct drm_display_mode *mode = msm_host->mode;
 	u32 hs_start = 0, vs_start = 0; /* take sync start as 0 */
@@ -1068,6 +1079,13 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 	}
 
 	if (msm_host->mode_flags & MIPI_DSI_MODE_VIDEO) {
+		/*
+		 * Clearing TIMING_DB_MODE applies a pending buffered timing at
+		 * once, so it stays set until an unbuffered setup.
+		 */
+		if (dsi_timing_db(msm_host))
+			dsi_write(msm_host, REG_DSI_TIMING_DB_MODE, buffered);
+
 		if (msm_host->dsc)
 			dsi_update_dsc_timing(msm_host, false);
 
@@ -1088,6 +1106,9 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 		dsi_write(msm_host, REG_DSI_ACTIVE_VSYNC_VPOS,
 			DSI_ACTIVE_VSYNC_VPOS_START(vs_start) |
 			DSI_ACTIVE_VSYNC_VPOS_END(vs_end));
+
+		if (buffered && dsi_timing_db(msm_host))
+			dsi_write(msm_host, REG_DSI_TIMING_FLUSH, 1);
 	} else {		/* command mode */
 		if (msm_host->dsc)
 			dsi_update_dsc_timing(msm_host, true);
@@ -1114,9 +1135,12 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 	}
 }
 
-/* Program @mode's timing for a refresh rate switch on a running link */
+/*
+ * Program @mode's timing for a refresh rate switch on a running link,
+ * @buffered as for dsi_timing_setup()
+ */
 void msm_dsi_host_seamless_timing(struct mipi_dsi_host *host, bool is_bonded_dsi,
-				  const struct drm_display_mode *mode)
+				  const struct drm_display_mode *mode, bool buffered)
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 
@@ -1125,7 +1149,7 @@ void msm_dsi_host_seamless_timing(struct mipi_dsi_host *host, bool is_bonded_dsi
 
 	/* In place: a DCS on another thread reads msm_host->mode */
 	drm_mode_copy(msm_host->mode, mode);
-	dsi_timing_setup(msm_host, is_bonded_dsi);
+	dsi_timing_setup(msm_host, is_bonded_dsi, buffered);
 }
 
 static void dsi_sw_reset(struct msm_dsi_host *msm_host)
@@ -2543,7 +2567,7 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
 		goto fail_disable_clk;
 	}
 
-	dsi_timing_setup(msm_host, is_bonded_dsi);
+	dsi_timing_setup(msm_host, is_bonded_dsi, false);
 	dsi_sw_reset(msm_host);
 	dsi_ctrl_enable(msm_host, phy_shared_timings, phy);
 

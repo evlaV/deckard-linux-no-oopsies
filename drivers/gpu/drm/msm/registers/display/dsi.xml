@@ -362,6 +362,11 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 		<bitfield name="COUNT" low="16" high="23" type="uint"/>
 		<bitfield name="CLR" pos="0" type="boolean"/>
 	</reg32>
+	<!-- Double-buffered video timing: with TIMING_DB_MODE set, timing
+	     writes are held until TIMING_FLUSH is written and the MDP next
+	     flushes the INTF (seen for TOTAL on 6G v2.8). -->
+	<reg32 offset="0x001e0" name="TIMING_FLUSH"/>
+	<reg32 offset="0x001e4" name="TIMING_DB_MODE"/>
 	<reg32 offset="0x001f0" name="VERSION">
 		<bitfield name="MAJOR" low="24" high="31" type="uint"/>
 	</reg32>
