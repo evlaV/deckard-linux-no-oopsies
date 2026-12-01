@@ -171,6 +171,8 @@ enum dpu_enc_rc_states {
  * @idle_timeout:		idle timeout duration in milliseconds
  * @wide_bus_en:		wide bus is enabled on this interface
  * @dsc:			drm_dsc_config pointer, for DSC-enabled encoders
+ * @seamless_mode:		refresh rate switch to program with the next commit
+ * @seamless_panel_mode:	refresh rate switch flushed, panel not updated yet
  */
 struct dpu_encoder_virt {
 	struct drm_encoder base;
@@ -216,6 +218,9 @@ struct dpu_encoder_virt {
 
 	/* DSC configuration */
 	struct drm_dsc_config *dsc;
+
+	struct drm_display_mode *seamless_mode;
+	struct drm_display_mode *seamless_panel_mode;
 };
 
 #define to_dpu_encoder_virt(x) container_of(x, struct dpu_encoder_virt, base)
@@ -1357,20 +1362,20 @@ struct drm_display_mode *dpu_encoder_find_connector_mode(struct drm_encoder *drm
 }
 
 /*
- * dpu_encoder_schedule_timing_update - apply a refresh-rate change at the next vblank
+ * dpu_encoder_schedule_timing_update - switch the refresh rate with the next commit
  *
- * Schedules INTF and DSI timing register updates to fire at the next vblank without
- * power-cycling the panel.
- * 
+ * Records the switch for dpu_encoder_prepare_for_kickoff(), which programs it
+ * so that the commit's flush switches the INTF and the DSI on the same frame,
+ * without power-cycling the panel. dpu_encoder_complete_timing_update() then
+ * updates the panel for the new mode.
+ *
  * Note: @mode must be a stable pointer (e.g. from the connector's mode list via
- * dpu_encoder_find_connector_mode) that remains valid until the vblank fires.
+ * dpu_encoder_find_connector_mode) that remains valid until that commit.
  */
 bool dpu_encoder_schedule_timing_update(struct drm_encoder *drm_enc,
 					struct drm_display_mode *mode)
 {
 	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
-	struct dpu_encoder_phys *phys;
-	int i;
 
 	if (!mode)
 		return false;
@@ -1385,36 +1390,11 @@ bool dpu_encoder_schedule_timing_update(struct drm_encoder *drm_enc,
 	if (!dpu_enc->cur_master || !dpu_enc->cur_master->ops.hacktiming)
 		goto fail;
 
-	/* Connector is required for the bridge-chain mode_set call */
+	/* Connector is required for the bridge-chain mode_set on completion */
 	if (!dpu_enc->connector)
 		goto fail;
 
-	/* Mark the pending mode to switch refresh rate */
-	for (i = 0; i < dpu_enc->num_phys_encs; i++) {
-		phys = dpu_enc->phys_encs[i];
-		phys->mode_pending = mode;
-	}
-
-	/* Update pending flush cached bits in ctl side */
-	for (i = 0; i < dpu_enc->num_phys_encs; i++) {
-		phys = dpu_enc->phys_encs[i];
-		phys->enable_state = DPU_ENC_ENABLING;
-		phys->hw_ctl->ops.update_pending_flush_intf(phys->hw_ctl,
-			phys->hw_intf->idx);
-	}
-
-	/* Update timing in intf. Always enable slave encoder (if exists) before master. */
-	if (dpu_enc->cur_slave && dpu_enc->cur_slave->ops.hacktiming)
-		dpu_enc->cur_slave->ops.hacktiming(dpu_enc->cur_slave, mode);
-
-	dpu_enc->cur_master->ops.hacktiming(dpu_enc->cur_master, mode);
-
-	/* Update panel's backlight. DSI cmd TX may sleep, so do it in this thread. */
-	drm_bridge_chain_mode_set(
-		list_first_entry_or_null(
-			&dpu_enc->connector->encoder->bridge_chain,
-			struct drm_bridge, chain_node),
-		mode, mode);
+	WRITE_ONCE(dpu_enc->seamless_mode, mode);
 
 	mutex_unlock(&dpu_enc->enc_lock);
 	return true;
@@ -1425,11 +1405,10 @@ fail:
 }
 
 /* Program a seamless switch's timing into each DSI the encoder drives */
-void dpu_encoder_seamless_dsi_timing(struct drm_encoder *drm_enc,
-				     const struct drm_display_mode *mode)
+static void dpu_encoder_seamless_dsi_timing(struct dpu_encoder_virt *dpu_enc,
+					    const struct drm_display_mode *mode)
 {
-	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
-	struct msm_drm_private *priv = drm_enc->dev->dev_private;
+	struct msm_drm_private *priv = dpu_enc->base.dev->dev_private;
 	int i;
 
 	if (dpu_enc->disp_info.intf_type != INTF_DSI)
@@ -1438,9 +1417,60 @@ void dpu_encoder_seamless_dsi_timing(struct drm_encoder *drm_enc,
 	for (i = 0; i < dpu_enc->disp_info.num_of_h_tiles; i++) {
 		struct msm_dsi *dsi = priv->kms->dsi[dpu_enc->disp_info.h_tile_instance[i]];
 
+		/* Held in the DSI until the INTF flush latches it */
 		if (dsi)
-			msm_dsi_seamless_timing(dsi, mode, false);
+			msm_dsi_seamless_timing(dsi, mode, true);
 	}
+}
+
+static void dpu_encoder_seamless_program(struct dpu_encoder_virt *dpu_enc,
+					 struct drm_display_mode *mode)
+{
+	unsigned int i;
+
+	/* Always program the slave encoder (if it exists) before the master */
+	if (dpu_enc->cur_slave && dpu_enc->cur_slave->ops.hacktiming)
+		dpu_enc->cur_slave->ops.hacktiming(dpu_enc->cur_slave, mode);
+	dpu_enc->cur_master->ops.hacktiming(dpu_enc->cur_master, mode);
+
+	dpu_encoder_seamless_dsi_timing(dpu_enc, mode);
+
+	for (i = 0; i < dpu_enc->num_phys_encs; i++) {
+		struct dpu_encoder_phys *phys = dpu_enc->phys_encs[i];
+
+		phys->hw_ctl->ops.update_pending_flush_intf(phys->hw_ctl,
+							    phys->hw_intf->idx);
+	}
+
+	WRITE_ONCE(dpu_enc->seamless_panel_mode, mode);
+}
+
+/*
+ * dpu_encoder_complete_timing_update - update the panel after a seamless switch
+ *
+ * Called once the commit's flush has been taken, so the panel's settings for
+ * the new mode go out in that mode. Does nothing if no switch was flushed.
+ */
+void dpu_encoder_complete_timing_update(struct drm_encoder *drm_enc)
+{
+	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
+	struct drm_display_mode *mode;
+
+	mode = xchg(&dpu_enc->seamless_panel_mode, NULL);
+	if (!mode)
+		return;
+
+	mutex_lock(&dpu_enc->enc_lock);
+
+	/* The panel sends DCS, which may sleep, so do it in this thread */
+	if (dpu_enc->connector)
+		drm_bridge_chain_mode_set(
+			list_first_entry_or_null(
+				&dpu_enc->connector->encoder->bridge_chain,
+				struct drm_bridge, chain_node),
+			mode, mode);
+
+	mutex_unlock(&dpu_enc->enc_lock);
 }
 
 static void dpu_encoder_virt_atomic_enable(struct drm_encoder *drm_enc,
@@ -1462,6 +1492,8 @@ static void dpu_encoder_virt_atomic_enable(struct drm_encoder *drm_enc,
 	dpu_enc->connector = drm_atomic_get_new_connector_for_encoder(state, drm_enc);
 
 	cur_mode = &dpu_enc->base.crtc->state->adjusted_mode;
+	dpu_enc->seamless_mode = NULL;
+	dpu_enc->seamless_panel_mode = NULL;
 
 	dpu_enc->wide_bus_en = dpu_encoder_is_widebus_enabled(drm_enc);
 
@@ -2237,6 +2269,7 @@ static void dpu_encoder_prep_dsc(struct dpu_encoder_virt *dpu_enc,
 void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
 {
 	struct dpu_encoder_virt *dpu_enc;
+	struct drm_display_mode *seamless_mode;
 	struct dpu_encoder_phys *phys;
 	struct dpu_hw_ctl *ctl;
 	struct dpu_kms *dpu_kms;
@@ -2292,6 +2325,14 @@ void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
 
 	if (dpu_enc->dsc)
 		dpu_encoder_prep_dsc(dpu_enc, dpu_enc->dsc);
+
+	/*
+	 * atomic_begin has cleared the pending flush mask, so the INTF bit goes
+	 * out with this commit's flush.
+	 */
+	seamless_mode = xchg(&dpu_enc->seamless_mode, NULL);
+	if (seamless_mode)
+		dpu_encoder_seamless_program(dpu_enc, seamless_mode);
 }
 
 /**

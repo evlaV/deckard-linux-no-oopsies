@@ -364,6 +364,10 @@ fallback:
 	kms->funcs->wait_flush(kms, crtc_mask);
 	trace_msm_atomic_wait_flush_finish(crtc_mask);
 
+	/* A seamless switch is now live; update the panel in the new mode */
+	if (kms->funcs->seamless_timing_complete)
+		kms->funcs->seamless_timing_complete(kms, crtc_mask);
+
 	vblank_put(kms, crtc_mask);
 
 	lock_crtcs(kms, crtc_mask);

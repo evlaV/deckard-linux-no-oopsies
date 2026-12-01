@@ -72,8 +72,9 @@ struct msm_kms_funcs {
 	 * @seamless_timing_update:
 	 *
 	 * Optional.  Called for a same-resolution refresh-rate-only change of
-	 * @crtc_state's CRTC to switch to @crtc_state's mode without
-	 * power-cycling the panel.
+	 * @crtc_state's CRTC to switch to @crtc_state's mode with this commit's
+	 * flush, without power-cycling the panel. The panel is updated in
+	 * @seamless_timing_complete.
 	 *
 	 * Returns true if the update was successfully scheduled; the caller
 	 * clears the CRTC modeset flags so commit_modeset_disables/enables
@@ -83,6 +84,16 @@ struct msm_kms_funcs {
 	 */
 	bool (*seamless_timing_update)(struct msm_kms *kms,
 				       struct drm_crtc_state *crtc_state);
+
+	/**
+	 * @seamless_timing_complete:
+	 *
+	 * Optional.  Called right after the commit's flush has completed, to
+	 * let the panels of the CRTCs in @crtc_mask update their mode-dependent
+	 * settings for a switch made by @seamless_timing_update.  Does nothing
+	 * for a CRTC that did not switch.
+	 */
+	void (*seamless_timing_complete)(struct msm_kms *kms, unsigned int crtc_mask);
 
 	/**
 	 * Prepare for atomic commit.  This is called after any previous

@@ -105,7 +105,6 @@ struct drm_display_mode *dpu_encoder_find_connector_mode(struct drm_encoder *drm
 bool dpu_encoder_schedule_timing_update(struct drm_encoder *drm_enc,
 					struct drm_display_mode *mode);
 
-void dpu_encoder_seamless_dsi_timing(struct drm_encoder *drm_enc,
-				     const struct drm_display_mode *mode);
+void dpu_encoder_complete_timing_update(struct drm_encoder *drm_enc);
 
 #endif /* __DPU_ENCODER_H__ */
