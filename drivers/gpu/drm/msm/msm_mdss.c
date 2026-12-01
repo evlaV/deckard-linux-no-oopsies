@@ -466,42 +466,6 @@ static const struct dev_pm_ops mdss_pm_ops = {
 	SET_RUNTIME_PM_OPS(mdss_runtime_suspend, mdss_runtime_resume, NULL)
 };
 
-extern void dpu_encoder_switch_mode_by_idx(int mode_idx);
-
-static ssize_t
-mode_show(struct device *dev, struct device_attribute *attr, char *buf)
-{
-	//struct msm_mdss *mdss = dev_get_drvdata(dev);
-
-	return sysfs_emit(buf, "echo 0-3 to switch to mode in /sys/devices/platform/soc@0/ae00000.display-subsystem/ae01000.display-controller/drm/card0/card0-DSI-1/modes\n");
-}
-
-static ssize_t
-mode_store(struct device *dev, struct device_attribute *attr,
-		   const char *buf, size_t count)
-{
-	//struct msm_mdss *mdss = dev_get_drvdata(dev);
-	unsigned int mode_idx = buf[0] - '0';
-/*
-	char *endp;
-
-	mode = simple_strtoul(buf, &endp, 10);
-	if (isspace(*endp))
-		endp++;
-
-	if (endp - buf != count)
-		return -EINVAL;
-*/
-
-	printk("********* set mode index %d\n", mode_idx);
-	dpu_encoder_switch_mode_by_idx(mode_idx);
-	return count;
-}
-
-static const struct device_attribute mode_hack_sysfs_attrs =
-	__ATTR(panel_mode, S_IRUGO|S_IWUSR,
-	       mode_show, mode_store);
-
 static int mdss_probe(struct platform_device *pdev)
 {
 	struct msm_mdss *mdss;
@@ -528,9 +492,6 @@ static int mdss_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	ret = device_create_file(dev, &mode_hack_sysfs_attrs);
-	if (ret < 0)
-		return ret;
 	return 0;
 }
 

@@ -1436,38 +1436,6 @@ fail:
 	return false;
 }
 
-/* sysfs entry point: look up mode by index then schedule the timing update */
-void dpu_encoder_switch_mode_by_idx(int mode_idx)
-{
-	struct dpu_encoder_virt *dpu_enc;
-	struct drm_display_mode *m, *mode = NULL;
-
-	if (!glb_drm_enc)
-		return;
-
-	dpu_enc = to_dpu_encoder_virt(glb_drm_enc);
-
-	if (!dpu_enc->connector) {
-		pr_err("%s: no connector\n", __func__);
-		return;
-	}
-
-	list_for_each_entry(m, &dpu_enc->connector->modes, head) {
-		if (!mode_idx--) {
-			mode = m;
-			break;
-		}
-	}
-
-	if (!mode) {
-		pr_err("%s: mode not found %i\n", __func__, mode_idx);
-		return;
-	}
-
-	if (!dpu_encoder_schedule_timing_update(mode))
-		pr_warn_ratelimited("%s: failed to switch to mode %i (%s)\n", __func__, mode_idx, mode->name);
-}
-
 static void dpu_encoder_virt_atomic_enable(struct drm_encoder *drm_enc,
 					struct drm_atomic_commit *state)
 {
