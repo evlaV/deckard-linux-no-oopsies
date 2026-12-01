@@ -708,23 +708,70 @@ static int dpu_encoder_phys_vid_wait_for_tx_complete(
 	return ret;
 }
 
+/*
+ * CTL_FLUSH bits of the blocks that have their own flush register (WB, DSC,
+ * MERGE_3D, CDM, CWB, DSPP, PERIPH, INTF)
+ */
+#define DPU_CTL_SUB_BLOCK_FLUSH	(BIT(16) | BIT(22) | BIT(23) | BIT(26) | \
+				 BIT(28) | BIT(29) | BIT(30) | BIT(31))
+
+static u32 dpu_encoder_phys_vid_pending_flush(struct dpu_hw_ctl *hw_ctl)
+{
+	/*
+	 * TODO: check intf type first before ignore the CWB merge_3d bit
+	 * phys_enc->hw_intf->cap->type == INTF_DSI or INTF_HDMI
+	 * Suppose we should care the bit for CWB intf.
+	 */
+	return hw_ctl->ops.get_flush_register(hw_ctl) & ~0x800000;
+}
+
+static u32 dpu_encoder_phys_vid_intf_frame(struct dpu_encoder_phys *phys_enc)
+{
+	struct dpu_hw_intf_status s = {0};
+
+	if (phys_enc->hw_intf && phys_enc->hw_intf->ops.get_status)
+		phys_enc->hw_intf->ops.get_status(phys_enc->hw_intf, &s);
+
+	return s.frame_count;
+}
+
 static int dpu_encoder_phys_vid_wait_for_commit_done(
 		struct dpu_encoder_phys *phys_enc)
 {
 	struct dpu_hw_ctl *hw_ctl = phys_enc->hw_ctl;
+	u32 frame, flush;
 	int ret;
 
 	if (!hw_ctl)
 		return 0;
 
 	/*
-	 * TODO: check intf type first before ignore the CWB merge_3d bit
-	 * phys_enc->hw_intf->cap->type == INTF_DSI or INTF_HDMI
-	 * Suppose we should care the bit for CWB intf.
+	 * A flush is taken by the end of the frame after the one it was written
+	 * in. A flush whose register writes straddle the CTL's latch, a few
+	 * lines before the end of a frame, can instead leave the blocks with
+	 * their own flush register (the INTF, the DSC) flushed but their bits
+	 * set in CTL_FLUSH until they are flushed again, which may be many
+	 * commits away. If only such bits are left two frames on, flush again.
 	 */
+	frame = dpu_encoder_phys_vid_intf_frame(phys_enc);
 	ret = wait_event_timeout(phys_enc->pending_kickoff_wq,
-		((hw_ctl->ops.get_flush_register(hw_ctl) & ~0x800000) == 0),
+		!dpu_encoder_phys_vid_pending_flush(hw_ctl) ||
+		dpu_encoder_phys_vid_intf_frame(phys_enc) - frame >= 2,
 		msecs_to_jiffies(50));
+
+	flush = dpu_encoder_phys_vid_pending_flush(hw_ctl);
+	if (flush && !(flush & ~DPU_CTL_SUB_BLOCK_FLUSH) && hw_ctl->ops.trigger_flush) {
+		hw_ctl->ops.trigger_flush(hw_ctl);
+		ret = wait_event_timeout(phys_enc->pending_kickoff_wq,
+			!dpu_encoder_phys_vid_pending_flush(hw_ctl),
+			msecs_to_jiffies(50));
+		if (ret > 0)
+			DPU_ERROR("%s flush %x did not complete, flushed again\n",
+				  phys_enc->parent->name, flush);
+	} else if (flush && ret > 0) {
+		ret = wait_event_timeout(phys_enc->pending_kickoff_wq,
+			!dpu_encoder_phys_vid_pending_flush(hw_ctl), ret);
+	}
 	if (ret <= 0) {
 		DPU_ERROR("%s phys.split_role %d vblank timeout: %x\n",
 			  phys_enc->parent->name,
