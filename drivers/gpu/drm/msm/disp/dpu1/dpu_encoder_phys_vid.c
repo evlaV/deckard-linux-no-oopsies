@@ -342,9 +342,6 @@ static void dpu_encoder_phys_vid_hack_timing(
 	dpu_encoder_phys_vid_setup_timing_engine(phys_enc);
 }
 
-extern void dpu_encoder_kickoff_hack(void);
-extern void dsi_mgr_bridge_hacktiming(struct drm_display_mode *mode);
-
 static void dpu_encoder_phys_vid_seamless_arm(struct dpu_encoder_phys *phys_enc)
 {
 	if (!phys_enc->mode_pending)
@@ -380,7 +377,7 @@ static void dpu_encoder_phys_vid_seamless_complete(struct dpu_encoder_phys *phys
 	end = min_t(u32, mode->vtotal, old_vtotal);
 	if (!intf->ops.get_line_count || !mode->clock || 2 * margin >= end) {
 		/* Can't place the write in the frame; write it right away */
-		dsi_mgr_bridge_hacktiming(mode);
+		dpu_encoder_seamless_dsi_timing(phys_enc->parent, mode);
 		return;
 	}
 	end -= margin;
@@ -393,7 +390,7 @@ static void dpu_encoder_phys_vid_seamless_complete(struct dpu_encoder_phys *phys
 		local_irq_save(flags);
 		line = intf->ops.get_line_count(intf);
 		if (line >= margin && line < end) {
-			dsi_mgr_bridge_hacktiming(mode);
+			dpu_encoder_seamless_dsi_timing(phys_enc->parent, mode);
 			written = true;
 		}
 		local_irq_restore(flags);
@@ -409,7 +406,7 @@ static void dpu_encoder_phys_vid_seamless_complete(struct dpu_encoder_phys *phys
 	if (!written) {
 		DPU_ERROR_VIDENC(phys_enc, "seamless DSI timing write to %s timed out, line %u\n",
 				 mode->name, line);
-		dsi_mgr_bridge_hacktiming(mode);
+		dpu_encoder_seamless_dsi_timing(phys_enc->parent, mode);
 		return;
 	}
 
@@ -431,20 +428,6 @@ static void dpu_encoder_phys_vid_vblank_irq(void *arg)
 	dpu_encoder_vblank_callback(phys_enc->parent, phys_enc);
 
 	atomic_read(&phys_enc->pending_kickoff_cnt);
-
-#if 0
-	/* Commit refresh rate switching */
-	if (dpu_encoder_phys_vid_is_master(phys_enc) && phys_enc->mode_pending) {
-		/* No reg flush for dsi controller reg, so update timing here */
-		dsi_mgr_bridge_hacktiming(phys_enc->mode_pending);
-		/* update dpu register */
-		dpu_encoder_kickoff_hack();
-
-		/* Suppose backlight tuning is done. Otherwise, we clear the mode
-		 * later than backight tuning. */
-		phys_enc->mode_pending = NULL;
-	}
-#endif
 
 	/*
 	 * only decrement the pending flush count if we've actually flushed

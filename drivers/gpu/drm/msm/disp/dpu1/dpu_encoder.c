@@ -1340,23 +1340,12 @@ out:
 	mutex_unlock(&dpu_enc->enc_lock);
 }
 
-struct drm_encoder *glb_drm_enc = NULL;
-static void _dpu_encoder_kickoff_phys(struct dpu_encoder_virt *dpu_enc);
-
-void dpu_encoder_kickoff_hack(void)
+struct drm_display_mode *dpu_encoder_find_connector_mode(struct drm_encoder *drm_enc,
+							  const struct drm_display_mode *mode)
 {
-	dpu_encoder_kickoff(glb_drm_enc);
-}
-
-struct drm_display_mode *dpu_encoder_find_connector_mode(struct drm_display_mode *mode)
-{
-	struct dpu_encoder_virt *dpu_enc;
+	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
 	struct drm_display_mode *m;
 
-	if (!glb_drm_enc || !mode)
-		return NULL;
-
-	dpu_enc = to_dpu_encoder_virt(glb_drm_enc);
 	if (!dpu_enc->connector)
 		return NULL;
 
@@ -1376,16 +1365,15 @@ struct drm_display_mode *dpu_encoder_find_connector_mode(struct drm_display_mode
  * Note: @mode must be a stable pointer (e.g. from the connector's mode list via
  * dpu_encoder_find_connector_mode) that remains valid until the vblank fires.
  */
-bool dpu_encoder_schedule_timing_update(struct drm_display_mode *mode)
+bool dpu_encoder_schedule_timing_update(struct drm_encoder *drm_enc,
+					struct drm_display_mode *mode)
 {
-	struct dpu_encoder_virt *dpu_enc;
+	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
 	struct dpu_encoder_phys *phys;
 	int i;
 
-	if (!glb_drm_enc || !mode)
+	if (!mode)
 		return false;
-
-	dpu_enc = to_dpu_encoder_virt(glb_drm_enc);
 
 	mutex_lock(&dpu_enc->enc_lock);
 
@@ -1436,6 +1424,25 @@ fail:
 	return false;
 }
 
+/* Program a seamless switch's timing into each DSI the encoder drives */
+void dpu_encoder_seamless_dsi_timing(struct drm_encoder *drm_enc,
+				     const struct drm_display_mode *mode)
+{
+	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
+	struct msm_drm_private *priv = drm_enc->dev->dev_private;
+	int i;
+
+	if (dpu_enc->disp_info.intf_type != INTF_DSI)
+		return;
+
+	for (i = 0; i < dpu_enc->disp_info.num_of_h_tiles; i++) {
+		struct msm_dsi *dsi = priv->kms->dsi[dpu_enc->disp_info.h_tile_instance[i]];
+
+		if (dsi)
+			msm_dsi_seamless_timing(dsi, mode);
+	}
+}
+
 static void dpu_encoder_virt_atomic_enable(struct drm_encoder *drm_enc,
 					struct drm_atomic_commit *state)
 {
@@ -1455,7 +1462,6 @@ static void dpu_encoder_virt_atomic_enable(struct drm_encoder *drm_enc,
 	dpu_enc->connector = drm_atomic_get_new_connector_for_encoder(state, drm_enc);
 
 	cur_mode = &dpu_enc->base.crtc->state->adjusted_mode;
-	glb_drm_enc = drm_enc;
 
 	dpu_enc->wide_bus_en = dpu_encoder_is_widebus_enabled(drm_enc);
 

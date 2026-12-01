@@ -1114,8 +1114,9 @@ static void dsi_timing_setup(struct msm_dsi_host *msm_host, bool is_bonded_dsi)
 	}
 }
 
-void dsi_timing_hack(struct mipi_dsi_host *host, bool is_bonded_dsi,
-			struct drm_display_mode *mode)
+/* Program @mode's timing for a refresh rate switch on a running link */
+void msm_dsi_host_seamless_timing(struct mipi_dsi_host *host, bool is_bonded_dsi,
+				  const struct drm_display_mode *mode)
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 

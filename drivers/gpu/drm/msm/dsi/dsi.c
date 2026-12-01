@@ -22,6 +22,11 @@ bool msm_dsi_wide_bus_enabled(struct msm_dsi *msm_dsi)
 	return msm_dsi_host_is_wide_bus_enabled(msm_dsi->host);
 }
 
+void msm_dsi_seamless_timing(struct msm_dsi *msm_dsi, const struct drm_display_mode *mode)
+{
+	msm_dsi_host_seamless_timing(msm_dsi->host, msm_dsi_is_bonded_dsi(msm_dsi), mode);
+}
+
 static int dsi_get_phy(struct msm_dsi *msm_dsi)
 {
 	struct platform_device *pdev = msm_dsi->pdev;

@@ -606,12 +606,24 @@ static void dpu_kms_disable_commit(struct msm_kms *kms)
 }
 
 static bool dpu_kms_seamless_timing_update(struct msm_kms *kms,
-					   struct drm_display_mode *mode)
+					   struct drm_crtc_state *crtc_state)
 {
-	mode = dpu_encoder_find_connector_mode(mode);
+	struct drm_encoder *encoder, *dsi_encoder = NULL;
+	struct drm_display_mode *mode;
+
+	/* Only a CRTC driving a single DSI encoder */
+	drm_for_each_encoder_mask(encoder, crtc_state->crtc->dev, crtc_state->encoder_mask) {
+		if (encoder->encoder_type != DRM_MODE_ENCODER_DSI || dsi_encoder)
+			return false;
+		dsi_encoder = encoder;
+	}
+	if (!dsi_encoder)
+		return false;
+
+	mode = dpu_encoder_find_connector_mode(dsi_encoder, &crtc_state->mode);
 	if (!mode)
 		return false;
-	return dpu_encoder_schedule_timing_update(mode);
+	return dpu_encoder_schedule_timing_update(dsi_encoder, mode);
 }
 
 static int dpu_kms_check_mode_changed(struct msm_kms *kms, struct drm_atomic_commit *state)

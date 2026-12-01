@@ -208,29 +208,6 @@ static int dsi_mgr_bridge_get_id(struct drm_bridge *bridge)
 	return dsi_bridge->id;
 }
 
-extern struct drm_display_mode glb_mode[2];
-struct drm_bridge *glb_bridge = NULL;
-
-void dsi_mgr_bridge_hacktiming(struct drm_display_mode *mode)
-{
-	struct drm_bridge *bridge = glb_bridge;
-	int id = dsi_mgr_bridge_get_id(bridge);
-	struct msm_dsi *msm_dsi = dsi_mgr_get_dsi(id);
-	struct msm_dsi *msm_dsi1 = dsi_mgr_get_dsi(DSI_1);
-	struct mipi_dsi_host *host = msm_dsi->host;
-	bool is_bonded_dsi = IS_BONDED_DSI();
-
-	DBG("id=%d", id);
-	if (!bridge)
-		return;
-
-	dsi_timing_hack(host, is_bonded_dsi, mode);
-
-	if (is_bonded_dsi && msm_dsi1) {
-		dsi_timing_hack(msm_dsi1->host, is_bonded_dsi, mode);
-	}
-}
-
 static int dsi_mgr_bridge_power_on(struct drm_bridge *bridge)
 {
 	int id = dsi_mgr_bridge_get_id(bridge);
@@ -242,7 +219,6 @@ static int dsi_mgr_bridge_power_on(struct drm_bridge *bridge)
 	int ret;
 
 	DBG("id=%d", id);
-	glb_bridge = bridge;
 
 	ret = dsi_mgr_phy_enable(id, phy_shared_timings);
 	if (ret)

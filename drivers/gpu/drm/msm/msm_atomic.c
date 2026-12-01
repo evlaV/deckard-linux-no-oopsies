@@ -278,7 +278,7 @@ void msm_atomic_commit_tail(struct drm_atomic_commit *state)
 				continue;
 
 			if (kms->funcs->seamless_timing_update &&
-			    kms->funcs->seamless_timing_update(kms, nm)) {
+			    kms->funcs->seamless_timing_update(kms, new_crtc_state)) {
 				new_crtc_state->mode_changed = false;
 				new_crtc_state->active_changed = false;
 				new_crtc_state->connectors_changed = false;
