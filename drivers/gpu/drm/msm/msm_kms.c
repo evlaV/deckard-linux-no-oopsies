@@ -288,6 +288,9 @@ int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
 	/* Enable normalization of plane zpos */
 	ddev->mode_config.normalize_zpos = true;
 
+	/* Keep the commit worker's CPU out of deep idle while it waits for its fences. */
+	ddev->mode_config.fence_wait_resume_latency_us = 100;
+
 	ddev->mode_config.funcs = &mode_config_funcs;
 	ddev->mode_config.helper_private = &mode_config_helper_funcs;
 
