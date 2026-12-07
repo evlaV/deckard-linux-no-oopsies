@@ -908,7 +908,36 @@ static void retire_worker(struct kthread_work *work)
 	retire_submits(gpu);
 }
 
-/* call from irq handler to schedule work to retire bo's */
+/*
+ * Signal the fences of the ring's completed submits now, so that a waiter (a
+ * display commit, say) doesn't also wait for the GPU worker to be scheduled.
+ * Fence callbacks must not run under submit_lock, so take a batch of fences
+ * first; retire_work signals any that don't fit.
+ */
+static void signal_completed_submits(struct msm_ringbuffer *ring)
+{
+	struct dma_fence *done[8];
+	struct msm_gem_submit *submit;
+	unsigned long flags;
+	int n = 0, i;
+
+	spin_lock_irqsave(&ring->submit_lock, flags);
+	list_for_each_entry(submit, &ring->submits, node) {
+		if (n == ARRAY_SIZE(done) ||
+		    !msm_fence_completed(ring->fctx, submit->hw_fence->seqno))
+			break;
+		if (!test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &submit->hw_fence->flags))
+			done[n++] = dma_fence_get(submit->hw_fence);
+	}
+	spin_unlock_irqrestore(&ring->submit_lock, flags);
+
+	for (i = 0; i < n; i++) {
+		dma_fence_signal(done[i]);
+		dma_fence_put(done[i]);
+	}
+}
+
+/* call from irq handler to signal fences and schedule work to retire bo's */
 void msm_gpu_retire(struct msm_gpu *gpu)
 {
 	int i;
@@ -918,6 +947,12 @@ void msm_gpu_retire(struct msm_gpu *gpu)
 
 	if (gpu->lpac_rb)
 		msm_update_fence(gpu->lpac_rb->fctx, gpu->lpac_rb->memptrs->fence);
+
+	for (i = 0; i < gpu->nr_rings; i++)
+		signal_completed_submits(gpu->rb[i]);
+
+	if (gpu->lpac_rb)
+		signal_completed_submits(gpu->lpac_rb);
 
 	kthread_queue_work(gpu->worker, &gpu->retire_work);
 }
