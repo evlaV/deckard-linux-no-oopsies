@@ -218,6 +218,8 @@ struct dpu_encoder_virt {
 
 	/* DSC configuration */
 	struct drm_dsc_config *dsc;
+	/* the DSC configuration the hardware holds, if any */
+	struct drm_dsc_config *dsc_programmed;
 
 	struct drm_display_mode *seamless_mode;
 	struct drm_display_mode *seamless_panel_mode;
@@ -1185,6 +1187,7 @@ static void dpu_encoder_virt_atomic_mode_set(struct drm_encoder *drm_enc,
 	}
 
 	dpu_enc = to_dpu_encoder_virt(drm_enc);
+	dpu_enc->dsc_programmed = NULL;
 	DPU_DEBUG_ENC(dpu_enc, "\n");
 
 	priv = drm_enc->dev->dev_private;
@@ -1331,6 +1334,7 @@ void dpu_encoder_virt_runtime_resume(struct drm_encoder *drm_enc)
 
 	mutex_lock(&dpu_enc->enc_lock);
 
+	dpu_enc->dsc_programmed = NULL;
 	if (!dpu_enc->enabled)
 		goto out;
 
@@ -1482,6 +1486,7 @@ static void dpu_encoder_virt_atomic_enable(struct drm_encoder *drm_enc,
 
 	dpu_enc = to_dpu_encoder_virt(drm_enc);
 	dpu_enc->dsc = dpu_encoder_get_dsc_config(drm_enc);
+	dpu_enc->dsc_programmed = NULL;
 
 	atomic_set(&dpu_enc->frame_done_timeout_cnt, 0);
 
@@ -1531,6 +1536,7 @@ static void dpu_encoder_virt_atomic_disable(struct drm_encoder *drm_enc,
 	int i = 0;
 
 	dpu_enc = to_dpu_encoder_virt(drm_enc);
+	dpu_enc->dsc_programmed = NULL;
 	DPU_DEBUG_ENC(dpu_enc, "\n");
 
 	crtc = drm_atomic_get_old_crtc_for_encoder(state, drm_enc);
@@ -2322,10 +2328,13 @@ void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
 			dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
 		}
 		dpu_kms->ds_programmed = (struct dpu_ds_programmed){};
+		dpu_enc->dsc_programmed = NULL;
 	}
 
-	if (dpu_enc->dsc)
+	if (dpu_enc->dsc && dpu_enc->dsc != dpu_enc->dsc_programmed) {
 		dpu_encoder_prep_dsc(dpu_enc, dpu_enc->dsc);
+		dpu_enc->dsc_programmed = dpu_enc->dsc;
+	}
 
 	/*
 	 * atomic_begin has cleared the pending flush mask, so the INTF bit goes
