@@ -638,6 +638,17 @@ skip_cac_blend:
 	_dpu_crtc_program_lm_output_roi(crtc);
 }
 
+/* Mixers can share a CTL, which then only needs clearing for the first of them. */
+static bool _dpu_crtc_ctl_cleared(struct dpu_crtc_mixer *mixer, int i)
+{
+	int j;
+
+	for (j = 0; j < i; j++)
+		if (mixer[j].lm_ctl == mixer[i].lm_ctl)
+			return true;
+	return false;
+}
+
 /**
  * _dpu_crtc_blend_setup - configure crtc mixers
  * @crtc: Pointer to drm crtc structure
@@ -657,8 +668,10 @@ static void _dpu_crtc_blend_setup(struct drm_crtc *crtc)
 	DRM_DEBUG_ATOMIC("%s\n", dpu_crtc->name);
 
 	for (i = 0; i < cstate->num_mixers; i++) {
+		bool clear_ctl = !_dpu_crtc_ctl_cleared(mixer, i);
+
 		mixer[i].mixer_op_mode = 0;
-		if (mixer[i].lm_ctl->ops.clear_all_blendstages)
+		if (clear_ctl && mixer[i].lm_ctl->ops.clear_all_blendstages)
 			mixer[i].lm_ctl->ops.clear_all_blendstages(
 					mixer[i].lm_ctl);
 
@@ -666,9 +679,9 @@ static void _dpu_crtc_blend_setup(struct drm_crtc *crtc)
 		for (stage = DPU_STAGE_0; stage < DPU_STAGE_0 + lm->cap->sblk->maxblendstages; stage++)
 			lm->ops.clear_blend_config(lm, stage);
 
-		if (mixer[i].lm_ctl->ops.set_active_fetch_pipes)
+		if (clear_ctl && mixer[i].lm_ctl->ops.set_active_fetch_pipes)
 			mixer[i].lm_ctl->ops.set_active_fetch_pipes(mixer[i].lm_ctl, NULL);
-		if (mixer[i].lm_ctl->ops.set_active_pipes)
+		if (clear_ctl && mixer[i].lm_ctl->ops.set_active_pipes)
 			mixer[i].lm_ctl->ops.set_active_pipes(mixer[i].lm_ctl, NULL);
 
 		if (mixer[i].hw_lm->ops.clear_all_blendstages)
