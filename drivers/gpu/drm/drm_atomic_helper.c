@@ -25,9 +25,11 @@
  * Daniel Vetter <daniel.vetter@ffwll.ch>
  */
 
+#include <linux/cpu.h>
 #include <linux/export.h>
 #include <linux/dma-fence.h>
 #include <linux/ktime.h>
+#include <linux/pm_qos.h>
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
@@ -1849,12 +1851,16 @@ static void set_fence_deadline(struct drm_device *dev,
  * to wait **before** we do anything that can't be easily rolled back. That is
  * before we call drm_atomic_helper_swap_state().
  *
+ * If &drm_mode_config.fence_wait_resume_latency_us is set, the CPU's resume
+ * latency is limited to it while waiting.
+ *
  * Returns zero if success or < 0 if dma_fence_wait() fails.
  */
 int drm_atomic_helper_wait_for_fences(struct drm_device *dev,
 				      struct drm_atomic_commit *state,
 				      bool pre_swap)
 {
+	unsigned int resume_latency_us = dev->mode_config.fence_wait_resume_latency_us;
 	struct drm_plane *plane;
 	struct drm_plane_state *new_plane_state;
 	int i, ret;
@@ -1862,10 +1868,21 @@ int drm_atomic_helper_wait_for_fences(struct drm_device *dev,
 	set_fence_deadline(dev, state);
 
 	for_each_new_plane_in_state(state, plane, new_plane_state, i) {
+		struct dev_pm_qos_request qos = {};
+		struct device *cpu_dev = NULL;
+
 		if (!new_plane_state->fence)
 			continue;
 
 		WARN_ON(!new_plane_state->fb);
+
+		if (resume_latency_us && !dma_fence_is_signaled(new_plane_state->fence)) {
+			cpu_dev = get_cpu_device(raw_smp_processor_id());
+			if (cpu_dev &&
+			    dev_pm_qos_add_request(cpu_dev, &qos, DEV_PM_QOS_RESUME_LATENCY,
+						   resume_latency_us) < 0)
+				cpu_dev = NULL;
+		}
 
 		/*
 		 * If waiting for fences pre-swap (ie: nonblock), userspace can
@@ -1873,6 +1890,8 @@ int drm_atomic_helper_wait_for_fences(struct drm_device *dev,
 		 * timer expires, make the wait interruptible.
 		 */
 		ret = dma_fence_wait(new_plane_state->fence, pre_swap);
+		if (cpu_dev)
+			dev_pm_qos_remove_request(&qos);
 		if (ret)
 			return ret;
 

@@ -959,6 +959,16 @@ struct drm_mode_config {
 	bool normalize_zpos;
 
 	/**
+	 * @fence_wait_resume_latency_us:
+	 *
+	 * If nonzero, drm_atomic_helper_wait_for_fences() limits the CPU's
+	 * resume latency to this many microseconds while it waits for a plane
+	 * fence, so that the wakeup when the fence signals doesn't also pay
+	 * for leaving a deep idle state.
+	 */
+	unsigned int fence_wait_resume_latency_us;
+
+	/**
 	 * @modifiers_property: Plane property to list support modifier/format
 	 * combination.
 	 */
