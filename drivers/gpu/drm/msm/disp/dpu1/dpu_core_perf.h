@@ -52,6 +52,9 @@ struct dpu_core_perf {
 	u64 fix_core_clk_rate;
 	u32 fix_core_ib_vote;
 	u32 fix_core_ab_vote;
+	struct clk *iface_clk;
+	unsigned long iface_clk_default_rate;
+	unsigned long iface_clk_rate;
 };
 
 int dpu_core_perf_crtc_check(struct drm_crtc *crtc,
@@ -64,9 +67,13 @@ void dpu_core_perf_crtc_release_bw(struct drm_crtc *crtc);
 
 int dpu_core_perf_init(struct dpu_core_perf *perf,
 		const struct dpu_perf_cfg *perf_cfg,
-		unsigned long max_core_clk_rate);
+		unsigned long max_core_clk_rate,
+		struct clk *iface_clk);
 
 struct dpu_kms;
+
+void dpu_core_perf_runtime_suspend(struct dpu_kms *kms);
+void dpu_core_perf_runtime_resume(struct dpu_kms *kms);
 
 int dpu_core_perf_debugfs_init(struct dpu_kms *dpu_kms, struct dentry *parent);
 

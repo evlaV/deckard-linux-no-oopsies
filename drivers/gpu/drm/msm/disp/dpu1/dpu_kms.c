@@ -1455,7 +1455,9 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 		max_core_clk_rate = DPU_PERF_DEFAULT_MAX_CORE_CLK_RATE;
 	}
 
-	rc = dpu_core_perf_init(&dpu_kms->perf, dpu_kms->catalog->perf, max_core_clk_rate);
+	rc = dpu_core_perf_init(&dpu_kms->perf, dpu_kms->catalog->perf, max_core_clk_rate,
+				msm_clk_bulk_get_clock(dpu_kms->clocks, dpu_kms->num_clocks,
+						       "iface"));
 	if (rc) {
 		DPU_ERROR("failed to init perf %d\n", rc);
 		goto err_pm_put;
@@ -1668,6 +1670,7 @@ static int __maybe_unused dpu_runtime_suspend(struct device *dev)
 	struct msm_drm_private *priv = platform_get_drvdata(pdev);
 	struct dpu_kms *dpu_kms = to_dpu_kms(priv->kms);
 
+	dpu_core_perf_runtime_suspend(dpu_kms);
 	clk_bulk_disable_unprepare(dpu_kms->num_clocks, dpu_kms->clocks);
 
 	for (i = 0; i < dpu_kms->num_paths; i++)
@@ -1692,6 +1695,7 @@ static int __maybe_unused dpu_runtime_resume(struct device *dev)
 		DPU_ERROR("clock enable failed rc:%d\n", rc);
 		return rc;
 	}
+	dpu_core_perf_runtime_resume(dpu_kms);
 
 	dpu_vbif_init_memtypes(dpu_kms);
 

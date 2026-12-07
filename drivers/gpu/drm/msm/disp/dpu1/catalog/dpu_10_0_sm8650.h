@@ -450,6 +450,8 @@ static const struct dpu_perf_cfg sm8650_perf_data = {
 	},
 	.clk_inefficiency_factor = 105,
 	.bw_inefficiency_factor = 120,
+	/* disp_cc_mdss_ahb_clk_src: 37.5 MHz needs the LOW_SVS corner, 75 MHz NOM */
+	.iface_clk_nom_rate = 75000000,
 };
 
 static const struct dpu_mdss_version sm8650_mdss_ver = {

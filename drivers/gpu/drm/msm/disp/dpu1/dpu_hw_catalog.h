@@ -691,6 +691,8 @@ struct dpu_mdss_version {
  * @danger_lut_tbl: LUT tables for danger signals
  * @qos_lut_tbl: LUT tables for QoS signals
  * @cdp_cfg            cdp use case configurations
+ * @iface_clk_nom_rate AHB (iface) clock rate allowed once the core clock's OPP
+ *                     holds the nominal voltage corner, 0 to leave it alone
  */
 struct dpu_perf_cfg {
 	u32 max_bw_low;
@@ -713,6 +715,7 @@ struct dpu_perf_cfg {
 	u32 danger_lut_tbl[DPU_QOS_LUT_USAGE_MAX];
 	struct dpu_qos_lut_tbl qos_lut_tbl[DPU_QOS_LUT_USAGE_MAX];
 	struct dpu_perf_cdp_cfg cdp_cfg[DPU_PERF_CDP_USAGE_MAX];
+	u32 iface_clk_nom_rate;
 };
 
 /**

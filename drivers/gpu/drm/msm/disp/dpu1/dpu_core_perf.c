@@ -12,6 +12,8 @@
 #include <linux/clk.h>
 #include <linux/bitmap.h>
 
+#include <dt-bindings/power/qcom,rpmhpd.h>
+
 #include "dpu_kms.h"
 #include "dpu_trace.h"
 #include "dpu_crtc.h"
@@ -293,6 +295,58 @@ static u64 _dpu_core_perf_get_core_clk_rate(struct dpu_kms *kms)
 	return clk_rate;
 }
 
+/*
+ * The AHB clock times every MDSS register access, about 0.75 us a write at its
+ * 19.2 MHz default. It may run at iface_clk_nom_rate while the core clock's OPP
+ * holds the nominal corner; 0 means the default rate.
+ */
+static unsigned long _dpu_core_perf_iface_rate(struct dpu_kms *kms, u64 core_rate)
+{
+	struct dpu_core_perf *perf = &kms->perf;
+	unsigned long rate = core_rate;
+	struct dev_pm_opp *opp;
+	unsigned int pstate;
+
+	if (!perf->iface_clk || !perf->perf_cfg->iface_clk_nom_rate || !core_rate)
+		return 0;
+
+	opp = dev_pm_opp_find_freq_ceil(&kms->pdev->dev, &rate);
+	if (IS_ERR(opp))
+		return 0;
+	pstate = dev_pm_opp_get_required_pstate(opp, 0);
+	dev_pm_opp_put(opp);
+
+	return pstate >= RPMH_REGULATOR_LEVEL_NOM ? perf->perf_cfg->iface_clk_nom_rate : 0;
+}
+
+static void _dpu_core_perf_set_iface_rate(struct dpu_core_perf *perf, unsigned long rate)
+{
+	int ret;
+
+	if (rate == perf->iface_clk_rate)
+		return;
+
+	ret = clk_set_rate(perf->iface_clk, rate ?: perf->iface_clk_default_rate);
+	if (ret) {
+		DPU_ERROR("failed to set iface clock rate %lu: %d\n", rate, ret);
+		return;
+	}
+	perf->iface_clk_rate = rate;
+}
+
+/* genpd drops the core clock's corner after this, so leave the AHB clock at its default. */
+void dpu_core_perf_runtime_suspend(struct dpu_kms *kms)
+{
+	_dpu_core_perf_set_iface_rate(&kms->perf, 0);
+}
+
+/* genpd has restored the core clock's corner by now. */
+void dpu_core_perf_runtime_resume(struct dpu_kms *kms)
+{
+	_dpu_core_perf_set_iface_rate(&kms->perf,
+				      _dpu_core_perf_iface_rate(kms, kms->perf.core_clk_rate));
+}
+
 /**
  * dpu_core_perf_crtc_update - update performance of the given crtc
  * @crtc: Pointer to crtc
@@ -304,6 +358,7 @@ int dpu_core_perf_crtc_update(struct drm_crtc *crtc,
 {
 	struct dpu_core_perf_params *new, *old;
 	bool update_bus = false, update_clk = false;
+	unsigned long iface_rate;
 	u64 clk_rate = 0;
 	struct dpu_crtc *dpu_crtc;
 	struct dpu_crtc_state *dpu_cstate;
@@ -382,11 +437,20 @@ int dpu_core_perf_crtc_update(struct drm_crtc *crtc,
 		trace_dpu_core_perf_update_clk(kms->dev, !crtc->enabled, clk_rate);
 
 		clk_rate = min(clk_rate, kms->perf.max_core_clk_rate);
+
+		/* Slow the AHB clock before the OPP may lower its corner, speed it up after. */
+		iface_rate = _dpu_core_perf_iface_rate(kms, clk_rate);
+		if (iface_rate < kms->perf.iface_clk_rate)
+			_dpu_core_perf_set_iface_rate(&kms->perf, iface_rate);
+
 		ret = dev_pm_opp_set_rate(&kms->pdev->dev, clk_rate);
 		if (ret) {
 			DPU_ERROR("failed to set core clock rate %llu\n", clk_rate);
 			return ret;
 		}
+
+		if (iface_rate > kms->perf.iface_clk_rate)
+			_dpu_core_perf_set_iface_rate(&kms->perf, iface_rate);
 
 		kms->perf.core_clk_rate = clk_rate;
 		DRM_DEBUG_ATOMIC("update clk rate = %lld HZ\n", clk_rate);
@@ -490,13 +554,18 @@ int dpu_core_perf_debugfs_init(struct dpu_kms *dpu_kms, struct dentry *parent)
  * @perf: Pointer to core performance context
  * @perf_cfg: Pointer to platform performance configuration
  * @max_core_clk_rate: Maximum core clock rate
+ * @iface_clk: AHB clock, or NULL
  */
 int dpu_core_perf_init(struct dpu_core_perf *perf,
 		const struct dpu_perf_cfg *perf_cfg,
-		unsigned long max_core_clk_rate)
+		unsigned long max_core_clk_rate,
+		struct clk *iface_clk)
 {
 	perf->perf_cfg = perf_cfg;
 	perf->max_core_clk_rate = max_core_clk_rate;
+	perf->iface_clk = iface_clk;
+	if (iface_clk)
+		perf->iface_clk_default_rate = clk_get_rate(iface_clk);
 
 	return 0;
 }
