@@ -2321,6 +2321,7 @@ void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
 		for (i = 0; i < dpu_enc->num_phys_encs; i++) {
 			dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
 		}
+		dpu_kms->ds_programmed = (struct dpu_ds_programmed){};
 	}
 
 	if (dpu_enc->dsc)

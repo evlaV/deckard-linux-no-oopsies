@@ -102,6 +102,14 @@ struct dpu_cac_sharpness {
 	u8 overshoot_slope;
 };
 
+/* What dpu_crtc_setup_cac_green_sharpening() last gave the dest scalers, zeroed when unknown */
+struct dpu_ds_programmed {
+	struct dpu_hw_scaler3_de_cfg de;
+	u32 num_mixers;
+	enum dpu_lm lm[CRTC_QUAD_MIXERS];
+	struct drm_rect lm_bounds[CRTC_QUAD_MIXERS];
+};
+
 struct dpu_kms {
 	struct msm_kms base;
 	struct drm_device *dev;
@@ -163,6 +171,7 @@ struct dpu_kms {
 	/* debugfs cac_sharpness_*, and the values last applied */
 	struct dpu_cac_sharpness cac_sharpness;
 	struct dpu_cac_sharpness cac_sharpness_applied;
+	struct dpu_ds_programmed ds_programmed;
 
 	/* reference count bandwidth requests, so we know when we can
 	 * release bandwidth.  Each atomic update increments, and frame-

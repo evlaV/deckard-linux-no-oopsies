@@ -1473,6 +1473,7 @@ static void dpu_crtc_enable(struct drm_crtc *crtc,
 	old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
 
 	pm_runtime_get_sync(crtc->dev->dev);
+	_dpu_crtc_get_kms(crtc)->ds_programmed = (struct dpu_ds_programmed){};
 
 	DRM_DEBUG_KMS("crtc%d\n", crtc->base.id);
 
@@ -2082,6 +2083,7 @@ static void dpu_crtc_cac_sharpening_de_cfg(struct dpu_hw_scaler3_de_cfg *de, u8 
 static void dpu_crtc_setup_cac_green_sharpening(struct dpu_kms *dpu_kms, struct dpu_crtc_state *cstate)
 {
 	const struct dpu_cac_sharpness *sharpness = &dpu_kms->cac_sharpness_applied;
+	struct dpu_ds_programmed want;
 	struct dpu_hw_scaler3_cfg cfg = {
 		.enable = 1,
 		.color_space_yuv = 1,
@@ -2097,6 +2099,18 @@ static void dpu_crtc_setup_cac_green_sharpening(struct dpu_kms *dpu_kms, struct 
 
 	if (dpu_kms->cac_state_cur == CAC_ENABLED && sharpness->g)
 		dpu_crtc_cac_sharpening_de_cfg(&cfg.de, sharpness->g, sharpness);
+
+	/* The dest scalers keep their setup, so only rewrite it when it changes. */
+	memset(&want, 0, sizeof(want));
+	want.de = cfg.de;
+	want.num_mixers = cstate->num_mixers;
+	for (i = 0; i < cstate->num_mixers; i++) {
+		want.lm[i] = cstate->mixers[i].hw_lm->idx;
+		want.lm_bounds[i] = cstate->lm_bounds[i];
+	}
+	if (!memcmp(&want, &dpu_kms->ds_programmed, sizeof(want)))
+		return;
+	memcpy(&dpu_kms->ds_programmed, &want, sizeof(want));
 
 	for (i = 0; i < cstate->num_mixers; i++) {
 		ds = dpu_rm_get_ds(&dpu_kms->rm, cstate->mixers[i].hw_lm->cap->ds);
