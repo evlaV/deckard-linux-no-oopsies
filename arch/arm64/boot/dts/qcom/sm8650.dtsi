@@ -8342,14 +8342,23 @@
 				 <&ipcc IPCC_CLIENT_LPASS 3>;
 
 			clocks = <&lpass_aoncc LPASS_AON_CC_LPI_NOC_HS_CLK>,
-				 <&lpass_aoncc LPASS_AON_CC_Q6_AXIM_CLK>;
-			clock-names = "lpi_noc_hs", "q6_axim";
+				 <&lpass_aoncc LPASS_AON_CC_Q6_AXIM_CLK>,
+				 <&camcc CAM_CC_CAMNOC_AXI_NRT_CLK>,
+				 <&camcc CAM_CC_CPAS_AHB_CLK>;
+			clock-names = "lpi_noc_hs",
+				      "q6_axim",
+				      "camnoc_axi",
+				      "cpas_ahb";
 
 			power-domains = <&rpmhpd RPMHPD_LCX>,
-					<&rpmhpd RPMHPD_LMX>;
+					<&rpmhpd RPMHPD_LMX>,
+					<&camcc CAM_CC_TITAN_TOP_GDSC>;
 			power-domain-names = "lcx",
-					     "lmx";
+					     "lmx",
+					     "titan_top";
 			required-opps = <&rpmhpd_opp_nom>, <&rpmhpd_opp_nom>;
+
+			qcom,cpas-top = <&cam_cpas_top>;
 
 			interconnects = <&lpass_lpicx_noc MASTER_LPASS_PROC QCOM_ICC_TAG_ALWAYS
 					 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
