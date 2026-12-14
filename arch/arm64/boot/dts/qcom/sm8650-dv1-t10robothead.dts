@@ -1120,6 +1120,8 @@
 	// AON CAM ADSP TEST: gpio102/104 to mclk function
 	pinctrl-names = "default";
 	pinctrl-0 = <&cam2_default &cam4_default>;
+	/* AON_CAM1: CSIPHY4 + MCLK4, AON_CAM2: CSIPHY2 + MCLK2 */
+	qcom,aon-cameras = <1 2>;
 };
 
 &cci0_i2c1 {
