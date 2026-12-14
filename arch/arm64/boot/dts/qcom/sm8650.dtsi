@@ -5619,6 +5619,16 @@
 			#power-domain-cells = <1>;
 		};
 
+		/*
+		 * Camera subsystem top-level registers, shared by the drivers that
+		 * use the camera subsystem. Only accessible while the Titan top GDSC
+		 * and the CPAS clocks are on, which is up to each user.
+		 */
+		cam_cpas_top: syscon@ac13000 {
+			compatible = "qcom,sm8650-cam-cpas-top", "syscon";
+			reg = <0 0x0ac13000 0 0x1000>;
+		};
+
 		cci0: cci@ac15000 {
 			compatible = "qcom,sm8650-cci", "qcom,msm8996-cci";
 			reg = <0 0x0ac15000 0 0x1000>;
