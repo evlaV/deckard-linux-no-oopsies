@@ -466,9 +466,17 @@ static int max98390_dai_set_sysclk(struct snd_soc_dai *dai,
 	return 0;
 }
 
+/* Expected max is the pilot tone zero crossing (31.25 ms), plus headroom */
+#define MAX98390_PWRDN_TIMEOUT_US	50000
+
 static void max98390_do_mute(struct max98390_priv *max98390)
 {
 	if (max98390->mute) {
+		unsigned int val;
+		int ret;
+
+		regmap_write(max98390->regmap, MAX98390_INT_FLAG_CLR2,
+			     MAX98390_INT2_PWRDN_DONE);
 		regmap_write(max98390->regmap, MAX98390_R23FF_GLOBAL_EN, 0x00);
 		/* Might need a 400us or 6ms sleep here based
 		 * DSM_VOL_RMP_DN_BYP values, we pick the higher number
@@ -477,6 +485,14 @@ static void max98390_do_mute(struct max98390_priv *max98390)
 			MAX98390_R203A_AMP_EN,
 			MAX98390_AMP_EN_MASK, 0);
 		usleep_range(6000, 8000);
+
+		/* The power-down needs the PCM clocks until it completes */
+		ret = regmap_read_poll_timeout(max98390->regmap,
+					       MAX98390_INT_STATE2, val,
+					       val & MAX98390_INT2_PWRDN_DONE,
+					       1000, MAX98390_PWRDN_TIMEOUT_US);
+		if (ret)
+			dev_warn(max98390->dev, "power-down timed out: %d\n", ret);
 	} else {
 		regmap_update_bits(max98390->regmap,
 			MAX98390_R203A_AMP_EN,
