@@ -42,5 +42,6 @@ obj-$(CONFIG_QCOM_INLINE_CRYPTO_ENGINE)	+= qcom_ice.o
 obj-$(CONFIG_QCOM_PBS) +=	qcom-pbs.o
 obj-$(CONFIG_QCOM_UBWC_CONFIG) += ubwc_config.o
 obj-y += hexagon-baremetal.o
+obj-y += titan-aon-cam.o
 obj-y += cvp.o
 obj-y += icp.o

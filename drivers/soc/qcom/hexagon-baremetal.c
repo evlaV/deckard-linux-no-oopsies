@@ -1,10 +1,10 @@
 #include "linux/pm.h"
 #include "linux/types.h"
 #include <linux/clk.h>
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
-#include <linux/regmap.h>
 #include <linux/reset-controller.h>
 #include <linux/firmware.h>
 #include <linux/miscdevice.h>
@@ -21,6 +21,8 @@
 #include <linux/pm_domain.h>
 #include <linux/pm_opp.h>
 #include <linux/pm_runtime.h>
+
+#include "titan-aon-cam.h"
 
 #define QDSP6SS_VERSION 0x00
 
@@ -77,6 +79,7 @@ struct dsp {
 	int perf[4];
 	struct notifier_block dsp_notifier;
 	struct icc_path *dma_path;
+	struct titan_aon_cam *aon_cam;
 };
 
 struct dma_map {
@@ -439,6 +442,8 @@ xtensa_boot(struct dsp *dsp)
 
 static int dsp_boot(struct dsp *dsp, u32 boot_addr)
 {
+	int ret;
+
 	if (dsp->evb_sel)
 		writel(0, dsp->evb_sel);
 
@@ -470,6 +475,12 @@ static int dsp_boot(struct dsp *dsp, u32 boot_addr)
 		pm_runtime_get_sync(dsp->pds[0]);
 		dev_pm_genpd_set_performance_state(dsp->pds[1], dsp->perf[1]);
 		pm_runtime_get_sync(dsp->pds[1]);
+
+		/* Not fatal: the ADSP also runs the charger, audio and the IMU */
+		ret = titan_aon_cam_enable(dsp->aon_cam);
+		if (ret)
+			dev_err(dsp->miscdev.parent,
+				"failed to route the AON cameras: %d\n", ret);
 	}
 
 	writel(boot_addr >> 4, dsp->base + QDSP6SS_RST_EVB);
@@ -554,6 +565,7 @@ static int dsp_shutdown(struct dsp *dsp)
 		}
 
 		if (dsp->is_adsp) {
+			titan_aon_cam_disable(dsp->aon_cam);
 			dev_pm_genpd_set_performance_state(dsp->pds[0], 0);
 			pm_runtime_put(dsp->pds[0]);
 			dev_pm_genpd_set_performance_state(dsp->pds[1], 0);
@@ -925,6 +937,13 @@ static int dsp_probe(struct platform_device *pdev)
 		return ret;
 	dsp->num_clks = ret;
 
+	if (dsp->is_adsp) {
+		ret = titan_aon_cam_init(dev, dsp->clks, &dsp->num_clks,
+					 &dsp->aon_cam);
+		if (ret)
+			return ret;
+	}
+
 	if (dsp->is_xtensa) {
 		irq = platform_get_irq(pdev, 0);
 		if (irq < 0)
@@ -1106,6 +1125,13 @@ static int dsp_noirq_suspend(struct device *dev)
 		writel(DSP_APP_DEV_SUSPENDED,
 			dsp->base + DSP_APP_DEV_STATE);
 
+	/*
+	 * The Titan power domain is still on here: the device link makes the
+	 * DSP suspend before it. genpd turns the domain off later, once all of
+	 * its users have suspended.
+	 */
+	titan_aon_cam_noirq_suspend(dsp->aon_cam);
+
 	return 0;
 }
 
@@ -1116,6 +1142,10 @@ static int dsp_noirq_resume(struct device *dev)
 	int retry = DSP_ADSP_DEV_SUSPENDED_RETRY;
 
 	dev_info(dev, "%s: going to resume\n", __func__);
+
+	/* The mux may have been reset, restore it before waking the ADSP up */
+	titan_aon_cam_noirq_resume(dsp->aon_cam);
+
 	if (dsp->is_adsp) {
 		writel(DSP_APP_DEV_RESUMING,
 		 	dsp->base + DSP_APP_DEV_STATE);
